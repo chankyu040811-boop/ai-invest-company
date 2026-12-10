@@ -1,0 +1,55 @@
+# ── AI 투자 컴퍼니 설정 ──
+# 시간은 모두 한국시간(KST) 기준
+schedule:
+  closing_meeting: "01:30"   # 마감 회의 시각
+  shutdown: "02:00"          # 근무 종료 시각
+  monitor_interval_min: 5    # 가격 감시 주기(분)
+
+# 사용할 Claude 모델 (비용을 더 줄이려면 committee 를 claude-haiku-5-5 로)
+models:
+  research: claude-sonnet-5-5   # 리서치본부 (웹 검색)
+  committee: claude-sonnet-5-5  # 투자위원 7명, CRO, 트레이더
+  cio: claude-opus-5-5          # CIO 최종 결론
+  quick: claude-opus-5-5        # 텔레그램 질문 답변
+
+# 1M 토큰당 가격(달러) - 비용 표시용
+prices:
+  claude-opus-5-5:   {input: 4.0, output: 20.0}
+  claude-sonnet-5-5: {input: 2.0, output: 10.0}
+  claude-haiku-5-5:  {input: 0.10, output: 0.50}
+  web_search_per_call: 0.01
+
+# 투자 성향
+profile: |
+  - 대표(CEO)는 한국 거주, 미국 주식만 투자. 국내 증권사의 소수점 거래 사용 가능.
+  - 목표: 소액(약 500달러)으로 시작해 자산을 최대한 공격적으로 불리기. 여유 돈이 생기면 계속 추가 입금.
+  - 성장주 위주의 공격적 성향. 단, 한 번에 크게 잃는 것은 피한다.
+  - 리스크 규칙: 신용·마진·옵션 금지. 레버리지 ETF는 전체의 10% 이하. 한 종목 최대 35%.
+    종목별 손절가 필수(기본 매수가 대비 -8%). 보유 종목 3~6개 수준.
+
+# 가격 알림 기준
+alerts:
+  daily_move_pct: 5      # 전일 대비 ±5% 이상이면 알림
+  intraday_jump_pct: 3   # 직전 알림 이후 ±3% 추가로 움직이면 다시 알림
+
+# 퀀트 스크리닝 대상 (자유롭게 수정)
+universe: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, AMD, NFLX, CRM, ADBE,
+           PLTR, CRWD, PANW, SNOW, SHOP, UBER, ABNB, COIN, MELI, NOW, ANET, LLY,
+           NVO, COST, V, MA, JPM, BRK-B, KO, SMCI, ARM, TSM, ASML, MU, SOFI, HOOD,
+           RKLB, IONQ, QQQ, SPY, VOO, SCHD, SMH]
+
+# ── 자동매매 ──
+# mode: manual(추천만) | sim(가상계좌) | kis_paper(한투 모의투자) | kis_approve(실계좌·버튼승인) | kis_auto(실계좌·자동)
+# 추천 순서: sim → kis_paper (2~4주 검증) → kis_approve → kis_auto
+trading:
+  mode: sim
+  sim_start_cash: 500         # sim 모드 가상 시작금
+  order_delay_min: 15         # 개장 후 몇 분 뒤에 주문 낼지 (개장 직후 급변동 회피)
+  max_order_usd: 200          # 1회 주문 한도
+  max_orders_per_day: 6       # 하루 주문 건수 한도
+  max_position_pct: 35        # 한 종목 최대 비중
+  daily_loss_limit_pct: 5     # 하루 -5% 이면 신규 매수 중단
+  max_price_gap_pct: 3        # 지정가가 현재가와 3% 이상 다르면 거절 (AI 실수 방지)
+  auto_stop_loss: true        # 손절가 도달 시 자동 매도 (approve 모드는 버튼으로 물어봄)
+  trailing_stop_pct: 10       # 매수가 대비 +10% 오르면 고점 대비 -10% 로 손절가 자동 상향
+  approval_timeout_min: 30    # 승인 요청 만료 시간
