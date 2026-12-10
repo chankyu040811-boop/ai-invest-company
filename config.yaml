@@ -1,8 +1,9 @@
 # ── AI 투자 컴퍼니 설정 ──
 # 시간은 모두 한국시간(KST) 기준
 schedule:
-  closing_meeting: "01:30"   # 마감 회의 시각
-  shutdown: "02:00"          # 근무 종료 시각
+  day_shift_end: "03:50"     # 주간조 종료 → 야간조 교대 (GitHub 1회 실행 최대 6시간)
+  closing_before_min: 20     # 미국장 마감 몇 분 전에 마감 회의를 열지
+  quiet_from: "02:00"        # 이 시각부터 아침 9시까지 텔레그램 알림 무음
   monitor_interval_min: 5    # 가격 감시 주기(분)
 
 # 사용할 Claude 모델 (비용을 더 줄이려면 committee 를 claude-haiku-5-5 로)

@@ -16,6 +16,7 @@ class Telegram:
         self.chat_id = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
         self.base = f"https://api.telegram.org/bot{self.token}"
         self.offset = None
+        self.quiet = False   # True 면 무음 알림
 
     def send(self, text: str) -> bool:
         text = text.strip() or "(빈 메시지)"
@@ -34,7 +35,8 @@ class Telegram:
                 try:
                     r = requests.post(f"{self.base}/sendMessage", timeout=30,
                                       data={"chat_id": self.chat_id, "text": c,
-                                            "disable_web_page_preview": "true"})
+                                            "disable_web_page_preview": "true",
+                                            "disable_notification": "true" if self.quiet else "false"})
                     if r.ok:
                         ok = True
                         break

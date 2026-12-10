@@ -43,7 +43,9 @@ HELP = """🏢 AI 투자 컴퍼니 사용법
 /buy TSLA 0.5 250, /sell TSLA 0.5 260 - 직접 매매 기록 (수동 모드)
 /halt - 모든 자동 주문 즉시 정지, /resume - 재개
 /mode - 현재 거래 모드
-/bye - 오늘 근무 종료"""
+/bye - 오늘 근무 종료
+
+근무: 평일 밤 10시 ~ 미국장 마감 (겨울 06:00, 여름 05:00). 새벽 2시 이후 알림은 무음."""
 
 
 def next_at(hhmm: str, after: datetime) -> datetime:
@@ -270,13 +272,32 @@ class Session:
             st.save(self.s)
 
     # ── 근무 ──
-    def run(self, meeting_only: bool = False):
+    def _close_times(self):
+        n = datetime.now(NY)
+        close = n.replace(hour=16, minute=0, second=0, microsecond=0)
+        return (close - timedelta(minutes=self.cfg["schedule"]["closing_before_min"])).astimezone(KST), \
+            (close + timedelta(minutes=10)).astimezone(KST)
+
+    def _quiet_now(self) -> bool:
+        h, m = map(int, self.cfg["schedule"]["quiet_from"].split(":"))
+        now = datetime.now(KST)
+        return (h, m) <= (now.hour, now.minute) or now.hour < 9
+
+    def run(self, meeting_only: bool = False, shift: str = "day"):
+        """day: 22시 출근 ~ 03:50 (GitHub 한 번 실행은 최대 6시간) / night: 03:50 ~ 미국장 마감."""
         sc = self.cfg["schedule"]
         start = datetime.now(KST)
-        closing_at = next_at(sc["closing_meeting"], start)
-        shutdown_at = next_at(sc["shutdown"], start)
-        if closing_at > shutdown_at:
-            closing_at = shutdown_at - timedelta(minutes=20)
+        closing_at, close_end = self._close_times()
+        if shift == "day":
+            end_at = min(next_at(sc["day_shift_end"], start), close_end)
+        else:
+            end_at = close_end
+            carry = self.s.pop("carry", {})
+            self.day_log = carry.get("day_log", [])
+            self.alerted = carry.get("alerted", {})
+            self.daily_flag = set(carry.get("daily_flag", []))
+            self.peak = carry.get("peak", {})
+            self.queued = carry.get("queued", [])
 
         if self.mode.startswith("kis_"):
             self.broker.sync_from_broker()
@@ -284,20 +305,27 @@ class Session:
                 self.refresh_prices()
                 self.s["deposits"] = round(self.equity(), 2)
         self.refresh_prices()
-        self.broker.start_day(self.equity())
-        self.tg.send(f"🏢 AI 투자 컴퍼니 출근했습니다 ({start:%m/%d %H:%M})\n거래 모드: {self.broker.label()}\n"
-                     f"마감 회의 {closing_at:%H:%M}, 퇴근 {shutdown_at:%H:%M}. 궁금한 건 언제든 물어보세요. /help")
-        try:
-            self.queue_orders(self.co.opening_meeting(self.s))
-        except Exception as e:
-            log.exception("opening meeting failed")
-            self.tg.send(f"⚠️ 개장 전 회의 중 오류: {e}")
-        if meeting_only:
-            return
+        self.tg.quiet = self._quiet_now()
+        if shift == "day":
+            self.broker.start_day(self.equity())
+            self.tg.send(f"🏢 AI 투자 컴퍼니 출근했습니다 ({start:%m/%d %H:%M})\n거래 모드: {self.broker.label()}\n"
+                         f"미국장 마감({close_end - timedelta(minutes=10):%H:%M})까지 일하고, 마감 회의는 {closing_at:%H:%M}에 열어요.\n"
+                         f"{sc['quiet_from']} 이후 알림은 무음으로 보내요. 궁금한 건 언제든 물어보세요. /help")
+            try:
+                self.queue_orders(self.co.opening_meeting(self.s))
+            except Exception as e:
+                log.exception("opening meeting failed")
+                self.tg.send(f"⚠️ 개장 전 회의 중 오류: {e}")
+            if meeting_only:
+                return
+        else:
+            log.info("night shift started, until %s", end_at)
 
         closed = False
+        bye = False
         next_mon = time.time()
-        while datetime.now(KST) < shutdown_at:
+        while datetime.now(KST) < end_at:
+            self.tg.quiet = self._quiet_now()
             for ev in self.tg.poll(timeout=20):
                 if ev[0] == "button":
                     self.tg.answer_button(ev[2])
@@ -306,12 +334,13 @@ class Session:
                     self.day_log.append(r)
                     self.tg.send(r)
                 elif self.handle_text(ev[1]) == "bye":
-                    shutdown_at = datetime.now(KST)
+                    bye = True
+                    end_at = datetime.now(KST)
             if self.queued and market_open_now() and \
                     datetime.now(NY) >= orders_release_time(self.cfg["trading"]["order_delay_min"]):
                 self.release_orders()
             if time.time() >= next_mon:
-                next_mon = time.time() + self.cfg["schedule"]["monitor_interval_min"] * 60
+                next_mon = time.time() + sc["monitor_interval_min"] * 60
                 try:
                     self.monitor()
                     self.broker.expire_approvals(self.cfg["trading"]["approval_timeout_min"])
@@ -325,34 +354,44 @@ class Session:
                 except Exception as e:
                     log.exception("closing failed")
                     self.tg.send(f"⚠️ 마감 회의 중 오류: {e}")
+
+        if shift == "day" and not bye and datetime.now(KST) < close_end - timedelta(minutes=5):
+            # 야간조에게 인계
+            self.s["carry"] = {"day_log": self.day_log, "alerted": self.alerted, "daily_flag": list(self.daily_flag),
+                               "peak": self.peak, "queued": self.queued}
+            st.save(self.s)
+            self.tg.send("🌌 야간조로 교대해요. 장 마감까지 계속 감시하고, 마감 회의 결과는 아침에 보실 수 있게 남겨둘게요.")
+            return
         self.shutdown()
 
     def shutdown(self):
+        self.s.pop("carry", None)
         if self.mode == "sim":
             self.broker.cancel_stale_sim()
         if self.mode.startswith("kis_"):
             self.broker.sync_from_broker()
         self.refresh_prices()
         spy = data.last_prices(["SPY"]).get("SPY", {}).get("price")
-        today = datetime.now(KST).strftime("%Y-%m-%d")
+        today = datetime.now(NY).strftime("%Y-%m-%d")
         eh = self.s["equity_history"]
         if not eh or eh[-1]["date"] != today:
             eh.append({"date": today, "equity": round(self.equity(), 2), "spy": spy})
         st.save(self.s)
-        self.tg.send(f"🌙 퇴근합니다. 오늘 장부\n{st.summary(self.s, self.last_prices)}\n\n내일 밤 10시에 뵐게요.")
+        self.tg.send(f"☀️ 오늘 근무 끝! 장부\n{st.summary(self.s, self.last_prices)}\n\n오늘 밤 10시에 다시 출근할게요.")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hello", action="store_true")
     ap.add_argument("--meeting", action="store_true")
+    ap.add_argument("--night", action="store_true", help="야간조 (03:50 ~ 장 마감)")
     args = ap.parse_args()
     cfg = yaml.safe_load((Path(__file__).parent / "config.yaml").read_text(encoding="utf-8"))
     if args.hello:
         if not Telegram().send("✅ AI 투자 컴퍼니 텔레그램 연결 성공!\n\n" + HELP):
             sys.exit("텔레그램 메시지 전송 실패 - 위 로그의 안내를 확인하세요")
         return
-    Session(cfg).run(meeting_only=args.meeting)
+    Session(cfg).run(meeting_only=args.meeting, shift="night" if args.night else "day")
 
 
 if __name__ == "__main__":

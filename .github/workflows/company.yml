@@ -3,7 +3,8 @@ name: AI 투자 컴퍼니 근무
 on:
   schedule:
     # 평일 밤 10시(한국시간) = 13:00 UTC. GitHub 예약 실행은 몇 분 늦게 시작될 수 있어요.
-    - cron: "0 13 * * 1-5"
+    - cron: "0 13 * * 1-5"    # 주간조: 22:00 KST 출근
+    - cron: "50 18 * * 1-5"   # 야간조: 03:50 KST 교대 ~ 미국장 마감
   workflow_dispatch:
     inputs:
       task:
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   work:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,6 +41,7 @@ jobs:
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KIS_ACCOUNT: ${{ secrets.KIS_ACCOUNT }}
         run: |
+          if [ "${{ github.event.schedule }}" = "50 18 * * 1-5" ]; then python main.py --night; exit; fi
           case "${{ github.event.inputs.task || 'session' }}" in
             hello)   python main.py --hello ;;
             meeting) python main.py --meeting ;;
