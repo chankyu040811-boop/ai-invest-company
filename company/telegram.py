@@ -12,8 +12,8 @@ log = logging.getLogger(__name__)
 
 class Telegram:
     def __init__(self):
-        self.token = os.environ["TELEGRAM_BOT_TOKEN"]
-        self.chat_id = str(os.environ["TELEGRAM_CHAT_ID"])
+        self.token = os.environ["TELEGRAM_BOT_TOKEN"].strip().removeprefix("bot")
+        self.chat_id = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
         self.base = f"https://api.telegram.org/bot{self.token}"
         self.offset = None
 
