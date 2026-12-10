@@ -17,7 +17,7 @@ class Telegram:
         self.base = f"https://api.telegram.org/bot{self.token}"
         self.offset = None
 
-    def send(self, text: str):
+    def send(self, text: str) -> bool:
         text = text.strip() or "(빈 메시지)"
         # 텔레그램 한 메시지 최대 4096자
         chunks, cur = [], ""
@@ -27,18 +27,27 @@ class Telegram:
                 cur = ""
             cur += para + "\n"
         chunks.append(cur)
+        ok_all = True
         for c in chunks:
+            ok = False
             for _ in range(3):
                 try:
                     r = requests.post(f"{self.base}/sendMessage", timeout=30,
                                       data={"chat_id": self.chat_id, "text": c,
                                             "disable_web_page_preview": "true"})
                     if r.ok:
+                        ok = True
                         break
                     log.warning("telegram send failed: %s", r.text)
+                    if r.status_code == 404:
+                        log.error("텔레그램 봇 토큰이 잘못됐어요 (TELEGRAM_BOT_TOKEN 확인)")
+                    elif r.status_code in (400, 403):
+                        log.error("채팅 ID가 잘못됐거나 봇에게 '시작'을 누르지 않았어요 (TELEGRAM_CHAT_ID 확인)")
                 except requests.RequestException as e:
                     log.warning("telegram send error: %s", e)
                 time.sleep(2)
+            ok_all = ok_all and ok
+        return ok_all
 
     def send_buttons(self, text: str, buttons: list[tuple[str, str]]):
         import json

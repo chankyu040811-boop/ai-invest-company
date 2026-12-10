@@ -349,7 +349,8 @@ def main():
     args = ap.parse_args()
     cfg = yaml.safe_load((Path(__file__).parent / "config.yaml").read_text(encoding="utf-8"))
     if args.hello:
-        Telegram().send("✅ AI 투자 컴퍼니 텔레그램 연결 성공!\n\n" + HELP)
+        if not Telegram().send("✅ AI 투자 컴퍼니 텔레그램 연결 성공!\n\n" + HELP):
+            sys.exit("텔레그램 메시지 전송 실패 - 위 로그의 안내를 확인하세요")
         return
     Session(cfg).run(meeting_only=args.meeting)
 
