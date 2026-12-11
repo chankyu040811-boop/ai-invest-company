@@ -283,11 +283,23 @@ class Session:
         now = datetime.now(KST)
         return (h, m) <= (now.hour, now.minute) or now.hour < 9
 
-    def run(self, meeting_only: bool = False, shift: str = "day"):
+    def run(self, meeting_only: bool = False, shift: str = "day", scheduled: bool = False):
         """day: 22시 출근 ~ 03:50 (GitHub 한 번 실행은 최대 6시간) / night: 03:50 ~ 미국장 마감."""
         sc = self.cfg["schedule"]
         start = datetime.now(KST)
         closing_at, close_end = self._close_times()
+        # 예약 실행이 늦거나 두 번 실행돼도 같은 날 같은 근무조는 한 번만
+        today_ny = datetime.now(NY).strftime("%Y-%m-%d")
+        done = self.s.setdefault("shift_done", {})
+        if scheduled and done.get(shift) == today_ny:
+            log.info("%s shift already done today, exiting", shift)
+            return
+        if scheduled and shift == "day" and datetime.now(NY) >= datetime.now(NY).replace(hour=15, minute=0):
+            log.info("too late for a day shift, exiting")
+            return
+        if not meeting_only:
+            done[shift] = today_ny
+            st.save(self.s)
         if shift == "day":
             end_at = min(next_at(sc["day_shift_end"], start), close_end)
         else:
@@ -360,9 +372,21 @@ class Session:
             self.s["carry"] = {"day_log": self.day_log, "alerted": self.alerted, "daily_flag": list(self.daily_flag),
                                "peak": self.peak, "queued": self.queued}
             st.save(self.s)
+            self._start_night_shift()
             self.tg.send("🌌 야간조로 교대해요. 장 마감까지 계속 감시하고, 마감 회의 결과는 아침에 보실 수 있게 남겨둘게요.")
             return
         self.shutdown()
+
+    def _start_night_shift(self):
+        """GitHub Actions 에서 야간조 실행을 바로 예약 (예약 cron 은 지연이 심해서)."""
+        import os
+        import subprocess
+        if not os.environ.get("GITHUB_ACTIONS"):
+            return
+        r = subprocess.run(["gh", "workflow", "run", "company.yml", "--ref", "main", "-f", "task=night"],
+                           capture_output=True, text=True)
+        if r.returncode:
+            log.warning("night shift dispatch failed: %s", r.stderr)
 
     def shutdown(self):
         self.s.pop("carry", None)
@@ -385,13 +409,15 @@ def main():
     ap.add_argument("--hello", action="store_true")
     ap.add_argument("--meeting", action="store_true")
     ap.add_argument("--night", action="store_true", help="야간조 (03:50 ~ 장 마감)")
+    ap.add_argument("--scheduled", action="store_true", help="예약 실행 (중복 방지 검사)")
     args = ap.parse_args()
     cfg = yaml.safe_load((Path(__file__).parent / "config.yaml").read_text(encoding="utf-8"))
     if args.hello:
         if not Telegram().send("✅ AI 투자 컴퍼니 텔레그램 연결 성공!\n\n" + HELP):
             sys.exit("텔레그램 메시지 전송 실패 - 위 로그의 안내를 확인하세요")
         return
-    Session(cfg).run(meeting_only=args.meeting, shift="night" if args.night else "day")
+    Session(cfg).run(meeting_only=args.meeting, shift="night" if args.night else "day",
+                    scheduled=args.scheduled)
 
 
 if __name__ == "__main__":

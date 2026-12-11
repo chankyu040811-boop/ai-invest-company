@@ -2,19 +2,22 @@ name: AI 투자 컴퍼니 근무
 
 on:
   schedule:
-    # 평일 밤 10시(한국시간) = 13:00 UTC. GitHub 예약 실행은 몇 분 늦게 시작될 수 있어요.
-    - cron: "0 13 * * 1-5"    # 주간조: 22:00 KST 출근
-    - cron: "50 18 * * 1-5"   # 야간조: 03:50 KST 교대 ~ 미국장 마감
+    # GitHub 예약 실행은 정각에 몰려서 30분~1시간 넘게 늦을 수 있어요.
+    # 그래서 정각을 피해 일찍 + 예비로 한 번 더 걸어 두고, 같은 날 두 번 근무하지 않게 프로그램이 막아요.
+    - cron: "37 12 * * 1-5"   # 주간조: 21:37 KST
+    - cron: "7 13 * * 1-5"    # 주간조 예비: 22:07 KST
+    - cron: "23 19 * * 1-5"   # 야간조 예비: 04:23 KST (보통은 주간조가 03:50에 직접 야간조를 부름)
   workflow_dispatch:
     inputs:
       task:
-        description: "session(근무) / meeting(회의만) / hello(텔레그램 테스트)"
+        description: "session(근무) / meeting(회의만) / hello(텔레그램 테스트) / night(야간조)"
         default: session
         type: choice
-        options: [session, meeting, hello]
+        options: [session, meeting, hello, night]
 
 permissions:
   contents: write   # 암호화된 장부를 저장소에 저장
+  actions: write    # 주간조가 야간조를 실행
 
 concurrency:
   group: company
@@ -40,10 +43,16 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KIS_ACCOUNT: ${{ secrets.KIS_ACCOUNT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event.schedule }}" = "50 18 * * 1-5" ]; then python main.py --night; exit; fi
-          case "${{ github.event.inputs.task || 'session' }}" in
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ github.event.schedule }}" = "23 19 * * 1-5" ]; then python main.py --night --scheduled
+            else python main.py --scheduled; fi
+            exit
+          fi
+          case "${{ github.event.inputs.task }}" in
             hello)   python main.py --hello ;;
             meeting) python main.py --meeting ;;
+            night)   python main.py --night ;;
             *)       python main.py ;;
           esac
