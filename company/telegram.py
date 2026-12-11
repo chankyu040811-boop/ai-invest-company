@@ -17,6 +17,7 @@ class Telegram:
         self.base = f"https://api.telegram.org/bot{self.token}"
         self.offset = None
         self.quiet = False   # True 면 무음 알림
+        self.started = time.time() - 120   # 근무 시작 전에 온 오래된 메시지는 무시
 
     def send(self, text: str) -> bool:
         text = text.strip() or "(빈 메시지)"
@@ -95,6 +96,8 @@ class Telegram:
                     msgs.append(("button", cq.get("data", ""), cq["id"]))
                 continue
             m = u.get("message") or {}
+            if m.get("date", time.time()) < self.started:
+                continue
             if str(m.get("chat", {}).get("id")) != self.chat_id:
                 continue  # 모르는 사람의 메시지는 무시
             if m.get("text"):
