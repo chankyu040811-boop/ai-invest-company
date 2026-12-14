@@ -13,7 +13,7 @@ on:
         description: "session(근무) / meeting(회의만) / hello(텔레그램 테스트) / night(야간조)"
         default: session
         type: choice
-        options: [session, meeting, hello, night]
+        options: [session, meeting, hello, night, auto]
 
 permissions:
   contents: write   # 암호화된 장부를 저장소에 저장
@@ -54,5 +54,6 @@ jobs:
             hello)   python main.py --hello ;;
             meeting) python main.py --meeting ;;
             night)   python main.py --night ;;
+            auto)    python main.py --scheduled ;;   # 외부 예약 알람용 (중복 방지)
             *)       python main.py ;;
           esac
