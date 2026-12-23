@@ -56,6 +56,9 @@ class LLM:
                 return "⚠️ API 사용량 한도에 걸렸어요. 잠시 후 다시 시도할게요."
             except anthropic.APIStatusError as e:
                 log.error("API error %s: %s", e.status_code, e.message)
+                if "credit balance" in str(e.message).lower():
+                    return ("💳 Anthropic API 크레딧이 다 떨어져서 이 부분은 건너뛰었어요. "
+                            "platform.claude.com 의 Billing 에서 충전하면 바로 다시 돌아가요.")
                 return f"⚠️ AI 호출 오류({e.status_code})로 이 부분은 건너뛰었어요."
             except anthropic.APIConnectionError:
                 return "⚠️ 네트워크 오류로 이 부분은 건너뛰었어요."
